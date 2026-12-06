@@ -676,7 +676,11 @@ function fitCanvas() {
   const rect = el.qrWrap.getBoundingClientRect();
   const available = Math.min(rect.width, rect.height);
   if (!(available > 0)) return;
-  const size = Math.max(64, Math.floor(available));
+  const side = canvas.width || 1;
+  // Snap to a whole number of screen pixels per module: uneven module widths are much
+  // harder for a camera to read than a clean integer scale.
+  const modules = Math.max(1, Math.floor(available / side));
+  const size = Math.max(side, modules * side);
   canvas.style.width = size + 'px';
   canvas.style.height = size + 'px';
 }

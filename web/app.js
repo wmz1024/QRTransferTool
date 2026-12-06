@@ -6,7 +6,13 @@ import init, { WasmReceiver, WasmAudioReceiver } from './pkg/ct_wasm.js';
 import { createAudioScheduler } from './audio.js';
 
 const TARGET_FPS = 15;
-const MAX_EDGE = 1280;
+// Decode at up to this edge length. Phones capture 1080p or more; keeping more pixels
+// gives the QR detector 2-4x more pixels per module, which matters a lot when the code
+// is on a screen a metre away. The wasm side has a fast path plus centred crops, so the
+// extra pixels stay affordable.
+const MAX_EDGE = 1600;
+// After this many frames without decoding anything, show troubleshooting hints.
+const NO_CODE_HINT_FRAMES = 40;
 const UI_INTERVAL_MS = 200;
 const AUDIO_PROBE_EVERY = 6;
 
@@ -31,6 +37,8 @@ const state = {
   debug: null,
   frameCount: 0,
   lastFrame: null,
+  lastDecodeMs: 0,
+  noCodeFrames: 0,
   fpsWindow: [],
   loopTimer: null,
 };
@@ -49,6 +57,7 @@ const ELEMENT_IDS = {
   chkMirror: 'chk-mirror',
   inputDebug: 'input-debug',
   btnClearDebug: 'btn-clear-debug',
+  btnSnapshot: 'btn-snapshot',
   notice: 'notice',
   noticeText: 'notice-text',
   noticeAction: 'notice-action',
@@ -139,6 +148,7 @@ function bindUi() {
     });
   });
   el.btnClearDebug.addEventListener('click', clearDebug);
+  el.btnSnapshot.addEventListener('click', saveSnapshot);
   el.btnAudio.addEventListener('click', () => {
     enableAudio().catch((err) => {
       console.error('audio failed', err);
@@ -191,7 +201,23 @@ function captureTick() {
   state.frameCount += 1;
   state.lastFrame = { width: frame.width, height: frame.height };
   state.fpsWindow.push(performance.now());
-  processFrame(frame);
+  const decodeStarted = performance.now();
+  const codes = processFrame(frame) || 0;
+  state.lastDecodeMs = performance.now() - decodeStarted;
+  if (codes > 0) {
+    state.noCodeFrames = 0;
+  } else {
+    state.noCodeFrames += 1;
+    if (state.noCodeFrames === NO_CODE_HINT_FRAMES) {
+      showNotice(
+        '已采集 ' + state.noCodeFrames + ' 帧仍未识别到二维码：' +
+          '让二维码在画面里更大（靠近屏幕 / 发送端按 F 全屏）、' +
+          '避开反光与摩尔纹（稍微换个角度）、调高屏幕亮度；' +
+          '也可以点「保存当前画面」把照片发给开发者分析。',
+        { error: true },
+      );
+    }
+  }
   if (state.debug && state.debug.kind === 'images') advanceImageDebug();
 }
 
@@ -242,10 +268,41 @@ function currentMedia() {
 
 function processFrame(frame) {
   if (state.mode === 'audio') {
-    feedAudioFrame(frame);
-  } else {
-    feedFileFrame(frame);
+    return feedAudioFrame(frame);
   }
+  return feedFileFrame(frame);
+}
+
+/** Download the current camera frame as PNG (remote diagnosis of detection problems). */
+function saveSnapshot() {
+  const media = currentMedia();
+  const width = media ? media.videoWidth || media.naturalWidth || 0 : 0;
+  const height = media ? media.videoHeight || media.naturalHeight || 0 : 0;
+  if (!media || !width || !height) {
+    showNotice('还没有可保存的画面，请先点「开始」。', { error: true });
+    return;
+  }
+  const snapshot = document.createElement('canvas');
+  snapshot.width = width;
+  snapshot.height = height;
+  const sctx = snapshot.getContext('2d');
+  sctx.drawImage(media, 0, 0, width, height);
+  const name = 'receiver-frame-' + width + 'x' + height + '-' + Date.now() + '.png';
+  snapshot.toBlob((blob) => {
+    if (!blob) {
+      showNotice('保存画面失败（浏览器不支持导出）。', { error: true });
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = name;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    showNotice('已保存 ' + width + '×' + height + ' 的原始画面（' + name + '）。', {});
+  }, 'image/png');
 }
 
 // ---------------------------------------------------------------------------
@@ -253,21 +310,22 @@ function processFrame(frame) {
 // ---------------------------------------------------------------------------
 
 function feedFileFrame(frame) {
-  if (!state.fileReceiver) return;
+  if (!state.fileReceiver) return 0;
   const status = parseJson(
     state.fileReceiver.feed_rgba(frame.data, frame.width, frame.height),
   );
-  if (!status) return;
+  if (!status) return 0;
   updateFileUi(status);
   if (status.state === 'done') {
     finishFile(status);
-    return;
+    return Number(status.codes) || 0;
   }
   // While the file tab is active, sample the audio decoder now and then so a stream
   // sender is detected and offered to the user. Duplicates are ignored by the decoder.
   if (!state.audioDescriptor && state.frameCount % AUDIO_PROBE_EVERY === 0) {
     probeAudioFrame(frame);
   }
+  return Number(status.codes) || 0;
 }
 
 function probeAudioFrame(frame) {
@@ -355,17 +413,18 @@ function resetFile() {
 // ---------------------------------------------------------------------------
 
 function feedAudioFrame(frame) {
-  if (!state.audioReceiver) return;
+  if (!state.audioReceiver) return 0;
   const status = parseJson(
     state.audioReceiver.feed_rgba(frame.data, frame.width, frame.height),
   );
-  if (!status) return;
+  if (!status) return 0;
   if (status.state === 'descriptor') onAudioDescriptor(status.desc);
   if (status.stats && status.stats.codes !== undefined) {
     state.audioCodes = Number(status.stats.codes) || 0;
   }
   if (status.error) setAudioStatus('当前帧被拒绝：' + status.error, 'bad');
   drainAudio();
+  return Number(status.codes) || 0;
 }
 
 function drainAudio() {
@@ -483,8 +542,10 @@ async function start() {
   }
   state.running = true;
   state.fpsWindow = [];
+  state.noCodeFrames = 0;
   el.btnStart.disabled = true;
   el.btnStop.disabled = false;
+  if (el.btnSnapshot) el.btnSnapshot.disabled = false;
 
   if (state.debug) {
     if (state.debug.kind === 'images') {
@@ -516,17 +577,27 @@ async function startCamera() {
     return;
   }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: 'environment' },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-      },
-      audio: false,
-    });
+    const baseVideo = {
+      facingMode: { ideal: 'environment' },
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+    };
+    let stream;
+    try {
+      // Continuous autofocus helps a lot when reading a screen; some browsers reject
+      // the `advanced` block, hence the fallback below.
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { ...baseVideo, advanced: [{ focusMode: 'continuous' }] },
+        audio: false,
+      });
+    } catch (advancedError) {
+      console.warn('advanced camera constraints rejected, retrying basic', advancedError);
+      stream = await navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: false });
+    }
     state.stream = stream;
     el.video.srcObject = stream;
     await el.video.play();
+    if (el.btnSnapshot) el.btnSnapshot.disabled = false;
     setStageHint('');
   } catch (err) {
     console.error('getUserMedia failed', err);
@@ -560,6 +631,7 @@ function stop() {
   }
   el.btnStart.disabled = false;
   el.btnStop.disabled = true;
+  if (el.btnSnapshot) el.btnSnapshot.disabled = true;
   updateCaptureBadge();
   setStageHint(
     state.debug
@@ -605,7 +677,11 @@ function updateCaptureBadge() {
   const dims = state.lastFrame
     ? state.lastFrame.width + '×' + state.lastFrame.height
     : '—';
-  el.captureState.textContent = fps.toFixed(1) + ' fps · ' + dims;
+  el.captureState.textContent =
+    fps.toFixed(1) +
+    ' fps · ' +
+    dims +
+    (state.lastDecodeMs > 0 ? ' · 解码 ' + Math.round(state.lastDecodeMs) + ' ms' : '');
 }
 
 // ---------------------------------------------------------------------------

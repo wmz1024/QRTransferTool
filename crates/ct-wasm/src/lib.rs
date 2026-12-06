@@ -85,6 +85,45 @@ fn initial_file_status() -> String {
     .to_string()
 }
 
+/// Decode a camera frame with a cheap, phone friendly strategy.
+///
+/// A hand held phone rarely fills the frame with the code, and the receiver page
+/// downscales the camera to 1280 px, so a full screen QR can end up at 2-3 pixels per
+/// module where the fast decoder gives up. Therefore:
+///
+/// 1. `quirc` on the full frame (fast, ~25 ms per 1160² frame);
+/// 2. `quirc` on two centred crops (about 1/4 and 1/12 of the area) - that doubles /
+///    quadruples the effective pixels per module and is still cheap;
+/// 3. only when `thorough` is set, the slower `rqrr` fallback on the full frame.
+///
+/// `thorough` is rate limited by the caller so a slow phone does not spend its whole
+/// frame budget in the fallback decoder.
+fn decode_camera_frame(img: &GrayImage, thorough: bool) -> Vec<Vec<u8>> {
+    let fast = ct_qr::decode_fast(img);
+    if !fast.is_empty() {
+        return fast;
+    }
+    let (width, height) = (img.width(), img.height());
+    for ratio in [0.5f32, 0.28f32] {
+        let crop_w = (width as f32 * ratio).round() as u32;
+        let crop_h = (height as f32 * ratio).round() as u32;
+        if crop_w < 120 || crop_h < 120 {
+            continue;
+        }
+        let x = (width - crop_w) / 2;
+        let y = (height - crop_h) / 2;
+        let crop = image::imageops::crop_imm(img, x, y, crop_w, crop_h).to_image();
+        let found = ct_qr::decode_fast(&crop);
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    if thorough {
+        return ct_qr::decode_thorough(img);
+    }
+    Vec::new()
+}
+
 /// Receives a fountain coded file (`ct send <file> --play`).
 #[wasm_bindgen]
 pub struct WasmReceiver {
@@ -141,7 +180,9 @@ impl WasmReceiver {
                 return self.last.clone();
             }
         };
-        let payloads = ct_qr::decode_all(&gray);
+        // Rate limit the slow fallback so a slow phone still decodes most frames.
+        let thorough = self.frames % 2 == 0;
+        let payloads = decode_camera_frame(&gray, thorough);
         let call_codes = payloads.len();
         self.codes_total += call_codes as u64;
 
@@ -304,9 +345,9 @@ impl WasmAudioReceiver {
     /// stream descriptor, otherwise `{"state":"progress",...}`.  Decoded PCM is queued
     /// until [`Self::take_pcm`] is called.
     ///
-    /// Uses [`ct_qr::decode_fast`] (quirc only): audio is real time, the sender shows a
-    /// clean high contrast screen code, and the slower rqrr fallback would not fit into
-    /// the frame budget.
+    /// Decoding uses [`decode_camera_frame`]: quirc on the frame and on two centred
+    /// crops, plus a rate limited rqrr fallback (and always while the descriptor is
+    /// still missing, because nothing can be decoded before it arrives).
     pub fn feed_rgba(&mut self, data: &[u8], width: u32, height: u32) -> String {
         self.frames += 1;
         let gray = match rgba_to_gray(data, width, height) {
@@ -317,7 +358,8 @@ impl WasmAudioReceiver {
                 return self.last.clone();
             }
         };
-        let payloads = ct_qr::decode_fast(&gray);
+        let thorough = self.desc.is_none() || self.frames % 3 == 0;
+        let payloads = decode_camera_frame(&gray, thorough);
         let call_codes = payloads.len();
         self.codes_total += call_codes as u64;
 
