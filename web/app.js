@@ -39,6 +39,8 @@ const state = {
   lastFrame: null,
   lastDecodeMs: 0,
   noCodeFrames: 0,
+  barcodeDetector: null,
+  lastDecodePath: '',
   fpsWindow: [],
   loopTimer: null,
 };
@@ -119,6 +121,28 @@ async function boot() {
   setInterval(updateAudioUi, UI_INTERVAL_MS);
   setInterval(updateCaptureBadge, 500);
   window.addEventListener('beforeunload', () => stop());
+  await setupBarcodeDetector();
+}
+
+/**
+ * Native barcode detection is available in Chrome on Android (backed by ML Kit) and is
+ * far more tolerant of blur / perspective / moiré than a wasm detector. When present we
+ * use it only to *locate* the code; the payload is still decoded from the raw pixels by
+ * our own binary safe decoder.
+ */
+async function setupBarcodeDetector() {
+  if (typeof window.BarcodeDetector !== 'function') return;
+  try {
+    const formats =
+      typeof window.BarcodeDetector.getSupportedFormats === 'function'
+        ? await window.BarcodeDetector.getSupportedFormats()
+        : ['qr_code'];
+    if (!Array.isArray(formats) || !formats.includes('qr_code')) return;
+    state.barcodeDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
+    console.log('native BarcodeDetector available: qr_code');
+  } catch (err) {
+    console.warn('BarcodeDetector unavailable, using wasm detector only', err);
+  }
 }
 
 function cacheElements() {
@@ -182,7 +206,7 @@ async function loop() {
   if (!state.busy) {
     state.busy = true;
     try {
-      captureTick();
+      await captureTick();
     } catch (err) {
       console.error('capture tick failed', err);
     } finally {
@@ -193,7 +217,7 @@ async function loop() {
   scheduleNext(Math.max(0, 1000 / TARGET_FPS - spent));
 }
 
-function captureTick() {
+async function captureTick() {
   const media = currentMedia();
   if (!media) return;
   const frame = grabFrame(media);
@@ -201,9 +225,26 @@ function captureTick() {
   state.frameCount += 1;
   state.lastFrame = { width: frame.width, height: frame.height };
   state.fpsWindow.push(performance.now());
+
   const decodeStarted = performance.now();
-  const codes = processFrame(frame) || 0;
+  let codes = 0;
+  // Preferred path: let the platform barcode scanner (ML Kit on Android Chrome) find
+  // the code at full camera resolution; we only cut that region out and decode it with
+  // our own binary safe decoder. Fall back to the WASM detector when unavailable.
+  if (state.barcodeDetector) {
+    const crops = await detectBarcodeCrops(media, frame);
+    for (const crop of crops) {
+      codes += processFrame(crop) || 0;
+      if (codes > 0) break;
+    }
+    if (codes > 0) state.lastDecodePath = 'native';
+  }
+  if (codes === 0) {
+    codes = processFrame(frame) || 0;
+    state.lastDecodePath = codes > 0 ? 'wasm' : state.lastDecodePath;
+  }
   state.lastDecodeMs = performance.now() - decodeStarted;
+
   if (codes > 0) {
     state.noCodeFrames = 0;
   } else {
@@ -219,6 +260,69 @@ function captureTick() {
     }
   }
   if (state.debug && state.debug.kind === 'images') advanceImageDebug();
+}
+
+/**
+ * Use the browser's native `BarcodeDetector` (ML Kit on Android Chrome) to locate QR
+ * codes at the camera's full resolution and return tight crops of them.
+ *
+ * We deliberately do not use its payload string: it is a JS string, and our frames are
+ * arbitrary binary. The crop is handed to the WASM decoder instead, which reads raw bytes.
+ */
+async function detectBarcodeCrops(media, frame) {
+  if (!state.barcodeDetector) return [];
+  let results;
+  try {
+    results = await state.barcodeDetector.detect(media);
+  } catch (err) {
+    // Video element not ready / detector unavailable: silently fall back.
+    return [];
+  }
+  if (!Array.isArray(results) || results.length === 0) return [];
+  const crops = [];
+  for (const result of results) {
+    const box = result.boundingBox;
+    if (!box || !(box.width > 24) || !(box.height > 24)) continue;
+    // Expand a little so the quiet zone is included, then scale up for the decoder.
+    const marginX = Math.max(8, box.width * 0.08);
+    const marginY = Math.max(8, box.height * 0.08);
+    const sourceX = Math.max(0, box.x - marginX);
+    const sourceY = Math.max(0, box.y - marginY);
+    const sourceW = Math.min(
+      (media.videoWidth || media.naturalWidth || frame.width) - sourceX,
+      box.width + marginX * 2,
+    );
+    const sourceH = Math.min(
+      (media.videoHeight || media.naturalHeight || frame.height) - sourceY,
+      box.height + marginY * 2,
+    );
+    if (!(sourceW > 24) || !(sourceH > 24)) continue;
+    const crop = grabRegion(media, sourceX, sourceY, sourceW, sourceH);
+    if (crop) crops.push(crop);
+  }
+  return crops;
+}
+
+/** Draw one region of the media into a canvas, upscaled for the WASM decoder. */
+function grabRegion(media, sx, sy, sw, sh) {
+  const scale = Math.min(6, Math.max(1, 900 / Math.max(sw, sh)));
+  const width = Math.max(24, Math.round(sw * scale));
+  const height = Math.max(24, Math.round(sh * scale));
+  const regionCanvas = document.createElement('canvas');
+  regionCanvas.width = width;
+  regionCanvas.height = height;
+  const ctx = regionCanvas.getContext('2d', { willReadFrequently: true });
+  // Nearest-neighbour upscale keeps the module edges hard, which is what the QR
+  // detector wants; smoothing would blur them again.
+  ctx.imageSmoothingEnabled = false;
+  try {
+    ctx.drawImage(media, sx, sy, sw, sh, 0, 0, width, height);
+  } catch (err) {
+    console.warn('region grab failed', err);
+    return null;
+  }
+  const image = ctx.getImageData(0, 0, width, height);
+  return { data: new Uint8Array(image.data.buffer), width, height };
 }
 
 /** Draw the media into the offscreen canvas, scaled down to MAX_EDGE. */
@@ -681,7 +785,8 @@ function updateCaptureBadge() {
     fps.toFixed(1) +
     ' fps · ' +
     dims +
-    (state.lastDecodeMs > 0 ? ' · 解码 ' + Math.round(state.lastDecodeMs) + ' ms' : '');
+    (state.lastDecodeMs > 0 ? ' · 解码 ' + Math.round(state.lastDecodeMs) + ' ms' : '') +
+    (state.lastDecodePath ? ' · ' + state.lastDecodePath : '');
 }
 
 // ---------------------------------------------------------------------------

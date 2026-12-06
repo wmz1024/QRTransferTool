@@ -183,13 +183,27 @@ impl WasmReceiver {
         // Rate limit the slow fallback so a slow phone still decodes most frames.
         let thorough = self.frames % 2 == 0;
         let payloads = decode_camera_frame(&gray, thorough);
+        self.absorb_payloads(&payloads)
+    }
+
+    /// Feed already extracted QR payloads instead of an image.
+    ///
+    /// Platform barcode scanners (the Web `BarcodeDetector` on Android Chrome, ML Kit in
+    /// the native app) decode the QR code themselves with the OS/hardware pipeline and
+    /// hand out the raw bytes; this method runs the transfer protocol on top of them.
+    pub fn feed_payload(&mut self, payload: &[u8]) -> String {
+        self.frames += 1;
+        self.absorb_payloads(&[payload.to_vec()])
+    }
+
+    fn absorb_payloads(&mut self, payloads: &[Vec<u8>]) -> String {
         let call_codes = payloads.len();
         self.codes_total += call_codes as u64;
 
         let mut call_ignored = 0usize;
         let mut error: Option<String> = None;
         if self.data.is_none() {
-            for payload in &payloads {
+            for payload in payloads {
                 match self.session.feed(payload) {
                     FeedResult::Ignored(_) => call_ignored += 1,
                     FeedResult::Accepted(_) => {}
@@ -214,8 +228,8 @@ impl WasmReceiver {
         self.ignored_total += call_ignored as u64;
 
         let status = file_status_json(self, call_codes, call_ignored, error.as_deref());
-        self.last = status;
-        self.last.clone()
+        self.last = status.clone();
+        status
     }
 
     /// Latest status JSON (same shape as [`Self::feed_rgba`]'s return value).
@@ -360,12 +374,23 @@ impl WasmAudioReceiver {
         };
         let thorough = self.desc.is_none() || self.frames % 3 == 0;
         let payloads = decode_camera_frame(&gray, thorough);
+        self.absorb_payloads(&payloads)
+    }
+
+    /// Feed already extracted QR payloads (platform barcode scanner, e.g. ML Kit in the
+    /// native Android receiver or the Web `BarcodeDetector`).
+    pub fn feed_payload(&mut self, payload: &[u8]) -> String {
+        self.frames += 1;
+        self.absorb_payloads(&[payload.to_vec()])
+    }
+
+    fn absorb_payloads(&mut self, payloads: &[Vec<u8>]) -> String {
         let call_codes = payloads.len();
         self.codes_total += call_codes as u64;
 
         let mut call_ignored = 0usize;
         let mut saw_descriptor = false;
-        for payload in &payloads {
+        for payload in payloads {
             match self.decoder.feed(payload) {
                 FeedOutcome::Descriptor(desc) => {
                     self.desc = Some(desc);
@@ -410,8 +435,8 @@ impl WasmAudioReceiver {
                 None,
             )
         };
-        self.last = status;
-        self.last.clone()
+        self.last = status.clone();
+        status
     }
 
     /// Drain all decoded PCM in playback order and remember which chunks it belongs to.
@@ -801,5 +826,59 @@ mod tests {
                 .join("..")
                 .join(path)
         }
+    }
+}
+
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+    use ct_stream::{StreamConfig, StreamEncoder};
+
+    #[test]
+    fn file_receiver_accepts_raw_payloads() {
+        let content = b"native barcode scanner payload path".repeat(12);
+        let container = ct_proto::seal("raw.txt", &content, false);
+        let encoder = ct_proto::BulkEncoder::new(&container, 256).expect("encoder");
+        let mut receiver = WasmReceiver::new();
+        let mut done = false;
+        for frame in encoder.frames() {
+            let status: Value = serde_json::from_str(&receiver.feed_payload(frame)).unwrap();
+            if status["state"] == "done" {
+                done = true;
+                break;
+            }
+        }
+        assert!(done, "raw payload path never completed");
+        assert_eq!(receiver.take_file().expect("file"), content);
+        assert_eq!(receiver.filename().as_deref(), Some("raw.txt"));
+    }
+
+    #[test]
+    fn audio_receiver_accepts_raw_payloads() {
+        let rate = 8000u32;
+        let pcm: Vec<i16> = (0..rate as usize)
+            .map(|i| (9000.0 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / rate as f32).sin()) as i16)
+            .collect();
+        let config = StreamConfig {
+            sample_rate: rate,
+            shards: 3,
+            parity: 2,
+            symbol_size: 512,
+            fps: 10,
+        };
+        let encoder = StreamEncoder::new("raw.wav", &pcm, &config).expect("encoder");
+        let mut receiver = WasmAudioReceiver::new();
+        let mut samples = 0usize;
+        let mut descriptor = false;
+        for seq in 0..encoder.cycle_len() {
+            let frame = encoder.frame(seq);
+            let status: Value = serde_json::from_str(&receiver.feed_payload(&frame)).unwrap();
+            if status["state"] == "descriptor" {
+                descriptor = true;
+            }
+            samples += receiver.take_pcm().len();
+        }
+        assert!(descriptor, "descriptor not seen through the raw payload path");
+        assert!(samples > 0, "no PCM decoded");
     }
 }
