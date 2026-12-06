@@ -47,6 +47,29 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-wasm.ps1
 cargo run -p ct-cli -- serve-recv          # http://127.0.0.1:8080（/ 是入口页）
 ```
 
+## Android 接收器（APK）
+
+手机浏览器扫码识别不稳定时，可以直接装 APK：它把接收页打包进 WebView（本地
+`appassets.androidplatform.net` https 源），**不依赖 GitHub Pages、不需要 https 站点**，
+App 内自动授予摄像头权限。
+
+- 下载：<https://github.com/wmz1024/QRTransferTool/releases/download/apk-latest/app-debug.apk>
+- 全部版本页：<https://github.com/wmz1024/QRTransferTool/releases>
+- 安装：手机允许「安装未知来源应用」后安装；打开后点「开始」并允许摄像头，底部可选文件/音频。
+- 源码：[android/](android/README.md)；由 [`.github/workflows/android.yml`](.github/workflows/android.yml)
+  在 CI 里构建（Rust wasm + Gradle）并自动发布到 `apk-latest` release。
+
+## 手机扫不到二维码？按这个顺序排查
+
+1. **让二维码占满画面**：发送端按 `F` 全屏（网页发送端/CLI 播放页都支持），或让窗口尽量大。
+2. **拉近距离**：手机取景框里二维码应至少占 1/3，代码越大越容易识别。
+3. **对焦与反光**：轻点手机画面让摄像头重新对焦；避开顶灯/窗户在屏幕上的反光；把屏幕亮度调高。
+4. **换角度消摩尔纹**：屏幕上出现彩色条纹（摩尔纹）时稍微前后移动或倾斜手机。
+5. **看诊断数字**：接收页状态徽章会显示「采集 fps · 分辨率 · 解码 ms」，音频面板有「识别码数」。
+   如果识别码数一直是 0，说明是**识别**问题（不是解码慢）；如果码数在涨但声音断续，才是解码/带宽问题。
+6. **保存画面**：新版接收页有「保存当前画面」按钮，会把摄像头原始画面存成 PNG——真机排查时可以直接看这张图是否清晰。
+7. **仍然不行**：改用 [Android APK](#android-接收器apk)。
+
 ## 快速开始
 
 ```powershell

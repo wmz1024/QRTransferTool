@@ -88,7 +88,21 @@ cargo test --workspace
 - 浏览器真实 `AudioContext` 播放（需要用户手势与声卡）。已用相同调度算法在
   `web/audio.js` 中实现，并用 wasm PCM 直灌验证了数据面。
 
-## 7. 复现命令
+## 7. Android 接收器 APK
+
+GitHub Actions `Android APK` 工作流（Rust wasm + Gradle 8.7 + AGP 8.5 + compileSdk 34）：
+
+| 项目 | 结果 |
+|---|---|
+| 构建 | **成功**（run `daa56e3`），产物 `app-debug.apk` |
+| 发布 | Release `apk-latest`，asset 1,429,605 B，匿名 HTTPS 下载 200 |
+| 下载地址 | <https://github.com/wmz1024/QRTransferTool/releases/download/apk-latest/app-debug.apk> |
+| 未验证 | 真机安装/摄像头授权弹窗/WebView 摄像头实际取景（本环境没有 Android 设备） |
+
+APK 内嵌接收页，用 `WebViewAssetLoader` 以 `https://appassets.androidplatform.net/assets/web/`
+提供资源，因此 `getUserMedia` 有安全上下文、`AudioContext` 允许无手势播放。
+
+## 8. 复现命令
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify.ps1     # 6 项检查
