@@ -74,11 +74,16 @@ Run-Checked 'ct recv --audio' { & target\release\ct.exe recv --audio (Join-Path 
 if (-not (Test-Path (Join-Path $tmp 'tone-dec.wav'))) { $failures += 'audio wav missing' }
 else { Write-Host ('    [ok] decoded audio ' + (Get-Item (Join-Path $tmp 'tone-dec.wav')).Length + ' bytes') -ForegroundColor Green }
 
-Write-Step '6/7 browser sender bindings (node)'
+Write-Step '6/7 browser sender bindings + ZXing fallback (node)'
 $senderLog = node scripts\smoke-sender.mjs 2>&1 | Out-String
 $senderLog.Split("`n") | Where-Object { $_ -match 'render:|SENDER SMOKE|\[fail\]' } | ForEach-Object { Write-Host ('    ' + $_.Trim()) }
 if ($senderLog -notmatch 'SENDER SMOKE: PASSED') { $failures += 'sender smoke'; Write-Host '    [fail] sender smoke' -ForegroundColor Red }
 else { Write-Host '    [ok] sender smoke (file + audio roundtrip)' -ForegroundColor Green }
+
+$zxingLog = node scripts\smoke-zxing.mjs 2>&1 | Out-String
+$zxingLog.Split("`n") | Where-Object { $_ -match 'version=|decoded_frames|ZXING SMOKE|\[fail\]' } | ForEach-Object { Write-Host ('    ' + $_.Trim()) }
+if ($zxingLog -notmatch 'ZXING SMOKE: PASSED') { $failures += 'zxing smoke'; Write-Host '    [fail] zxing smoke' -ForegroundColor Red }
+else { Write-Host '    [ok] zxing fallback (pixels -> bytes -> protocol)' -ForegroundColor Green }
 
 Write-Step '7/7 GitHub Pages bundle reachable'
 $proc = Start-Process -FilePath 'target\release\ct.exe' -ArgumentList 'serve-recv', '--port', '8797' -PassThru -RedirectStandardOutput (Join-Path $tmp 'serve.log')

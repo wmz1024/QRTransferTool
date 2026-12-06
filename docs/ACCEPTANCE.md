@@ -7,17 +7,18 @@
 
 ```
 cargo test --workspace
-  67 passed, 0 failed, 2 ignored   (ignored = 手工测量用，见 §5)
+  85 passed, 0 failed, 2 ignored   (ignored = 手工测量用，见 §5)
 ```
 
 | 套件 | 覆盖内容 |
 |---|---|
 | `ct-proto` (14) | 帧头/CRC、容器（gzip/损坏/文件名清洗）、喷泉码全帧往返、**25% 丢帧 + 乱序**还原、重复/垃圾帧忽略 |
 | `ct-qr` (10) | 二进制载荷往返、满容量 v30-L 帧往返、PNG 往返、容量边界、**quirc 快路径满容量**、随机噪声/极小球不 panic |
-| `ct-stream` (12) | GF(256) 求逆、RS 任意 ≤R 擦除重建、ADPCM SNR>20 dB、**流式波形还原 SNR**、丢块后时间轴不偏移、帧序/缺块标记 |
+| `ct-stream` (15) | GF(256) 求逆、RS 任意 ≤R 擦除重建、ADPCM SNR>20 dB、**流式波形还原 SNR**、丢块后时间轴不偏移、帧序/缺块标记、`frame_at` 内容旋转、重采样 |
 | `ct-pdf` (18) | 60 帧×900 B 页往返、对象契约（灰度 XObject 五要素）、多版本混合、分页计算、加密/垃圾/CMYK PDF 不 panic |
 | `ct-cli` e2e (5) | PNG 往返、**丢 20% 帧仍还原**、音频流往返（SNR/时长断言）、PDF 往返、inspect 输出 |
-| `ct-wasm` (8) | RGBA→灰度、真 `ct send --png` 产物解码、音频描述符/PCM 透传 |
+| `ct-wasm` (14) | RGBA→灰度、真 `ct send --png` 产物解码、音频描述符/PCM 透传、**`feed_payload` 原始字节路径**（文件/音频各一）、发送端渲染 |
+| `ct-android` (7) | JNI 协议核心：文件 fountain 帧 roundtrip、音频 RS+ADPCM roundtrip、坏句柄/类型错配/0 句柄、错误 JSON、panic 兜底 |
 
 ## 2. 文件档
 
@@ -88,24 +89,44 @@ cargo test --workspace
 - 浏览器真实 `AudioContext` 播放（需要用户手势与声卡）。已用相同调度算法在
   `web/audio.js` 中实现，并用 wasm PCM 直灌验证了数据面。
 
-## 7. Android 接收器 APK
+## 7. 网页接收端的三条识别路径（实测对比）
 
-GitHub Actions `Android APK` 工作流（Rust wasm + Gradle 8.7 + AGP 8.5 + compileSdk 34）：
+`scripts/diag-capture.mjs` 把真实发送帧合成到模拟屏幕上，再做光学 box blur + 相机降采样
+（1280×720 与 1920×1080 各 16 组模糊×缩放组合），比较各识别器能否解出通过 CRC 的 payload：
+
+| 识别器 | 1280×720 | 1920×1080 | 合计 |
+|---|---|---|---|
+| 内置 quirc/rqrr | 0 / 16 | 0 / 16 | **0 / 32** |
+| ZXing-C++ 3.1.8（vendored wasm） | 6 / 16 | 6 / 16 | **12 / 32** |
+| 两者都行 | 0 | 5 | 5 |
+
+结论：在"手机拍屏幕"的模糊/缩放画质下 ZXing 明显更稳，且没有出现"内置能解、ZXing 解不出"的组合，
+所以接收页把它放在第三级兜底（前两级是 `BarcodeDetector` 定位 + 内置 wasm）。
+`node scripts/smoke-zxing.mjs` 用真实帧验证了 ZXing → 原始字节 → `feed_payload` 的文件/音频全链路（PASSED）。
+
+## 8. 原生 Android 接收器（ML Kit + Rust JNI）
+
+GitHub Actions `Android native APK` 工作流（cargo-ndk + Gradle 8.7 + AGP 8.5 + Kotlin 1.9）：
 
 | 项目 | 结果 |
 |---|---|
-| 构建 | **成功**（run `daa56e3`），产物 `app-debug.apk` |
-| 发布 | Release `apk-latest`，asset 1,429,605 B，匿名 HTTPS 下载 200 |
-| 下载地址 | <https://github.com/wmz1024/QRTransferTool/releases/download/apk-latest/app-debug.apk> |
-| 未验证 | 真机安装/摄像头授权弹窗/WebView 摄像头实际取景（本环境没有 Android 设备） |
+| 构建 | **成功**（run 47620505208），15 个步骤全绿（含 `cargo test -p ct-android`） |
+| 产物 | `app-debug.apk` **15,509,457 B**，含 `lib/arm64-v8a/libct_android.so`（853,984 B）、`lib/armeabi-v7a/libct_android.so`、ML Kit `libbarhopper_v3.so` |
+| 发布 | Release `apk-native-latest`（已设为 latest release），匿名 HTTPS 下载 200 |
+| 下载 | <https://github.com/wmz1024/QRTransferTool/releases/download/apk-native-latest/app-debug.apk> |
+| 架构 | CameraX（YUV_420_888）→ ML Kit `setBarcodeFormats(FORMAT_QR_CODE)` → `barcode.rawBytes` → JNI → Rust 协议解 → `AudioTrack`(8 kHz mono) / 文件保存 |
 
-APK 内嵌接收页，用 `WebViewAssetLoader` 以 `https://appassets.androidplatform.net/assets/web/`
-提供资源，因此 `getUserMedia` 有安全上下文、`AudioContext` 允许无手势播放。
+注：ML Kit `BarcodeScannerOptions` 没有 `setTryHarder`（解包 17.3.0 常量池确认），只有
+`setBarcodeFormats`/`setExecutor`/`setZoomSuggestionOptions`/`enableAllPotentialBarcodes`。
 
-## 8. 复现命令
+真机未验证：权限弹窗、ML Kit 实际识别率、AudioTrack 听感、各 ROM 的文件保存/分享。
+
+## 9. 复现命令
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify.ps1     # 6 项检查
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify.ps1     # 7 项检查
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\smoke-wasm.ps1 # wasm 端到端 + fps
-cargo test --workspace
+node scripts\smoke-sender.mjs                                              # 发送端 wasm 往返 + 渲染基准
+node scripts\smoke-zxing.mjs                                               # ZXing 兜底：像素 → 原始字节 → 协议
+cargo test --workspace                                                     # 85 passed
 ```
