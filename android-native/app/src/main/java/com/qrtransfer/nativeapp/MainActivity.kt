@@ -1,7 +1,6 @@
 package com.qrtransfer.nativeapp
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -16,6 +15,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
+import androidx.activity.ComponentActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -48,7 +48,7 @@ import java.util.concurrent.Executors
  *
  * Everything here is plain Views / Handler / Executor: no Compose, no coroutines.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var tabFile: Button
     private lateinit var tabAudio: Button
@@ -182,7 +182,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
-        permissions: Array<out String>,
+        permissions: Array<String>,
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
