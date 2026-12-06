@@ -50,9 +50,9 @@ jobs:
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
-        with:
-          # Creates the Pages site with `build_type=workflow` on the first run.
-          enablement: true
+        # Pages is enabled once for this repository (Settings -> Pages -> Source:
+        # "GitHub Actions"). We do not pass `enablement: true` because creating the Pages
+        # site needs admin rights that the default GITHUB_TOKEN does not have.
 
       - name: Build wasm bundle
         run: |
