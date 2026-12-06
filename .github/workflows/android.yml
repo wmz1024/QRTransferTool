@@ -63,6 +63,12 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The v3 tag still defaults to "tools platform-tools", but the legacy `tools`
+          # SDK package was removed from Google's repository ("Failed to find package
+          # 'tools'"). cmdline-tools (and therefore sdkmanager) are installed by the
+          # action regardless, so only platform-tools is needed here.
+          packages: 'platform-tools'
 
       - name: Install Android SDK packages
         run: |
