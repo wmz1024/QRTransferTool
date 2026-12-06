@@ -1,0 +1,132 @@
+name: Android native APK
+
+# Builds the **native** QR receiver: CameraX preview + Google ML Kit bundled barcode
+# scanner (QR only) + the Rust transfer protocol over JNI.
+#
+# Why this exists: the WebView / browser receiver (android.yml) decodes QR codes with
+# quirc/rqrr through wasm and users report it never recognizes the codes on real phone
+# cameras. The native Android camera stack + ML Kit decodes them reliably; ML Kit hands
+# out `barcode.rawBytes`, which is binary safe, and the Rust decoder (`ct-android`)
+# processes the exact same protocol frames the CLI / browser sender emits.
+#
+# The APK is published to the `apk-native-latest` release and marked as the repository's
+# latest release so the plain GitHub URL always downloads the working native receiver.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android-native/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/android-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # rust-toolchain.toml pins a local channel; CI resolves stable for runner speed.
+  RUSTUP_TOOLCHAIN: stable
+  # AGP 8.5's default NDK; only cargo-ndk needs it (no externalNativeBuild in Gradle).
+  NDK_VERSION: '26.1.10909125'
+
+jobs:
+  apk:
+    name: assemble native debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Rust (with Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android-native
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          # The v3 tag still defaults to "tools platform-tools", but the legacy `tools`
+          # SDK package was removed from Google's repository. cmdline-tools (and
+          # therefore sdkmanager) are installed by the action regardless.
+          packages: 'platform-tools'
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+
+      - name: Build Rust JNI library (arm64-v8a + armeabi-v7a)
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${NDK_VERSION}"
+          cargo ndk -t arm64-v8a -t armeabi-v7a \
+            -o android-native/app/src/main/jniLibs \
+            build --release -p ct-android
+          ls -lh android-native/app/src/main/jniLibs/*/
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: gradle -p android-native assembleDebug --no-daemon --stacktrace
+
+      - name: Show APK
+        run: ls -lh android-native/app/build/outputs/apk/debug/
+
+      # Host unit tests: feed real bulk / audio protocol frames through the same plain
+      # Rust functions the JNI exports call (no device required).
+      - name: cargo test -p ct-android
+        run: cargo test -p ct-android
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qrtransfer-native-apk
+          path: android-native/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Publish APK to the apk-native-latest release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-native-latest
+          name: QR Transfer 原生接收器 (latest APK)
+          body: |
+            原生 Android 接收器 APK（CameraX + Google ML Kit 扫码 + Rust 协议解析），
+            由 `${{ github.sha }}` 构建，debug 签名，可直接安装。
+
+            **为什么用它**：网页/WebView 版接收端在手机上经常识别不到二维码（浏览器内的
+            quirc/rqrr 解码器对真实摄像头画面不够稳），而原生相机 + ML Kit 通常可以识别。
+            本 APK 用 CameraX 取景、ML Kit（bundled，离线可用）解出二维码原始字节
+            `barcode.rawBytes`，再交给 Rust（JNI）做 RaptorQ/RS 协议解析，因此与 CLI /
+            网页发送端完全兼容。
+
+            **文件模式**：选「文件」，让发送端播放文件二维码，接收完成后可「分享接收到的文件」；
+            **音频模式**：选「音频」，接收端用 AudioTrack 实时播放发送端的语音码流。
+
+            安装：手机允许「未知来源」后直接安装 `app-debug.apk`（支持 arm64-v8a 与
+            armeabi-v7a）。若旧版已安装，覆盖安装即可。
+          files: android-native/app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+          fail_on_unmatched_files: true

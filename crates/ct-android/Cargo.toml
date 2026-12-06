@@ -1,0 +1,19 @@
+[package]
+name = "ct-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "JNI bridge for the native Android receiver (CameraX + ML Kit barcode scanner)"
+
+[lib]
+# Only a cdylib: the Android app loads `libct_android.so` through
+# `System.loadLibrary("ct_android")`. Unit tests live in `src/lib.rs`, so no rlib is
+# needed and `cargo test -p ct-android` still works on the host.
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+ct-proto = { path = "../ct-proto" }
+ct-stream = { path = "../ct-stream" }
+ct-wasm = { path = "../ct-wasm" }
+serde_json = { workspace = true }

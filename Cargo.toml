@@ -8,6 +8,7 @@ members = [
     "crates/ct-serve",
     "crates/ct-cli",
     "crates/ct-wasm",
+    "crates/ct-android",
 ]
 
 [workspace.package]
