@@ -41,6 +41,8 @@ const state = {
   noCodeFrames: 0,
   barcodeDetector: null,
   lastDecodePath: '',
+  zxing: null,
+  zxingEnabled: true,
   fpsWindow: [],
   loopTimer: null,
 };
@@ -122,6 +124,63 @@ async function boot() {
   setInterval(updateCaptureBadge, 500);
   window.addEventListener('beforeunload', () => stop());
   await setupBarcodeDetector();
+}
+
+/**
+ * Third fallback: vendored ZXing-C++ compiled to wasm (`web/vendor/zxing`).
+ *
+ * It is heavier than quirc, so it only runs after the in-house detector keeps missing
+ * and at most every other frame. Its results are raw payload bytes, fed straight into the
+ * protocol receivers (the string API would corrupt binary frames).
+ */
+async function tryZxingFallback(frame) {
+  if (!state.zxingEnabled) return 0;
+  if (state.noCodeFrames < 1) return 0;
+  if (state.frameCount % 2 !== 0) return 0;
+  try {
+    if (!state.zxing) {
+      setStageHint('内置识别未命中，正在加载 ZXing 兜底识别…');
+      const module = await import('./zxing.js');
+      state.zxing = await module.createZxingDecoder();
+      console.log('ZXing fallback ready', state.zxing.version);
+      setStageHint('');
+    }
+    const payloads = await state.zxing.decodeQrPayloads(frame);
+    if (!payloads || payloads.length === 0) return 0;
+    let codes = 0;
+    for (const payload of payloads) {
+      codes += feedPayload(payload);
+      if (codes > 0) break;
+    }
+    return codes;
+  } catch (err) {
+    console.warn('ZXing fallback unavailable, disabling it', err);
+    state.zxingEnabled = false;
+    setStageHint('');
+    return 0;
+  }
+}
+
+/** Route one raw QR payload into whichever receiver the current tab uses. */
+function feedPayload(payload) {
+  if (state.mode === 'audio') {
+    if (!state.audioReceiver) return 0;
+    const status = parseJson(state.audioReceiver.feed_payload(payload));
+    if (!status) return 0;
+    if (status.state === 'descriptor') onAudioDescriptor(status.desc);
+    if (status.stats && status.stats.codes !== undefined) {
+      state.audioCodes = Number(status.stats.codes) || 0;
+    }
+    if (status.error) setAudioStatus('当前帧被拒绝：' + status.error, 'bad');
+    drainAudio();
+    return Number(status.codes) || 0;
+  }
+  if (!state.fileReceiver) return 0;
+  const status = parseJson(state.fileReceiver.feed_payload(payload));
+  if (!status) return 0;
+  updateFileUi(status);
+  if (status.state === 'done') finishFile(status);
+  return Number(status.codes) || 0;
 }
 
 /**
@@ -242,6 +301,13 @@ async function captureTick() {
   if (codes === 0) {
     codes = processFrame(frame) || 0;
     state.lastDecodePath = codes > 0 ? 'wasm' : state.lastDecodePath;
+  }
+  if (codes === 0) {
+    const zxingCodes = await tryZxingFallback(frame);
+    if (zxingCodes > 0) {
+      codes = zxingCodes;
+      state.lastDecodePath = 'zxing';
+    }
   }
   state.lastDecodeMs = performance.now() - decodeStarted;
 

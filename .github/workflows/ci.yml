@@ -75,6 +75,11 @@ jobs:
       - name: Sender smoke test (node)
         run: node scripts/smoke-sender.mjs
 
+      # The vendored ZXing-C++ fallback must produce binary payload bytes that feed the
+      # same protocol receivers (this is the path that rescues blurry phone frames).
+      - name: ZXing fallback smoke test (node)
+        run: node scripts/smoke-zxing.mjs
+
       - name: Upload web bundle
         uses: actions/upload-artifact@v4
         with:

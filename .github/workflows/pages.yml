@@ -72,6 +72,9 @@ jobs:
           # Sender page served by the CLI (`ct send --play` / `ct stream`).
           cp web/player.html web/player.js site/
           cp web/app.js web/audio.js web/style.css site/
+          # Third party QR fallback (vendored zxing-wasm), loaded lazily by the receiver.
+          if [ -f web/zxing.js ]; then cp web/zxing.js site/; fi
+          if [ -d web/vendor ]; then cp -r web/vendor site/vendor; fi
           cp -r web/pkg site/pkg
           touch site/.nojekyll
 
