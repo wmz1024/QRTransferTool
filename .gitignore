@@ -1,0 +1,6 @@
+/target
+/.tools
+/web/pkg
+/out
+*.wav
+*.bin.dec

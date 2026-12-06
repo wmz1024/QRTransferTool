@@ -1,0 +1,10 @@
+[package]
+name = "ct-serve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tiny_http = { workspace = true }
+qrcode = { workspace = true }
+thiserror = { workspace = true }

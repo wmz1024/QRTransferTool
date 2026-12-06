@@ -1,0 +1,21 @@
+[package]
+name = "ct-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ct"
+path = "src/main.rs"
+
+[dependencies]
+ct-pdf = { path = "../ct-pdf" }
+ct-proto = { path = "../ct-proto" }
+ct-qr = { path = "../ct-qr" }
+ct-serve = { path = "../ct-serve" }
+ct-stream = { path = "../ct-stream" }
+anyhow = { workspace = true }
+clap = { workspace = true }
+hound = "3.5"
+image = { workspace = true }
+serde_json = { workspace = true }

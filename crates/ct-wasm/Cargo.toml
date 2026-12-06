@@ -1,0 +1,16 @@
+[package]
+name = "ct-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ct-proto = { path = "../ct-proto" }
+ct-qr = { path = "../ct-qr" }
+ct-stream = { path = "../ct-stream" }
+image = { workspace = true }
+serde_json = { workspace = true }
+wasm-bindgen = "=0.2.130"

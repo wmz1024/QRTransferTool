@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optical Transfer · 发送端</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #000; color: #d7d7d7;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; }
+  img.qr {
+    position: absolute;
+    max-width: 96vmin; max-height: 96vmin;
+    width: auto; height: auto;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    opacity: 0; transition: none;
+  }
+  img.qr.active { opacity: 1; }
+  header, footer {
+    position: fixed; left: 0; right: 0; z-index: 5;
+    display: flex; gap: 18px; align-items: center;
+    padding: 8px 14px; font-size: 12px; letter-spacing: .02em;
+    background: linear-gradient(#000d, #0000);
+    pointer-events: none;
+  }
+  header { top: 0; }
+  footer { bottom: 0; background: linear-gradient(#0000, #000d); justify-content: space-between; }
+  .tag { padding: 2px 6px; border: 1px solid #3a3a3a; border-radius: 4px; color: #9a9a9a; }
+  .tag.audio { border-color: #7a4fd6; color: #b79cff; }
+  .tag.locked { border-color: #d69a4f; color: #ffcc8a; }
+  #name { color: #fff; font-weight: 600; }
+  #paused {
+    position: fixed; inset: 0; z-index: 10; display: none;
+    place-items: center; background: #000b;
+    font-size: clamp(18px, 4vmin, 40px); color: #fff;
+  }
+  #paused.show { display: grid; }
+  kbd { border: 1px solid #444; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+  a { color: #7fb2ff; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <img id="qrA" class="qr" alt="">
+  <img id="qrB" class="qr" alt="">
+</div>
+
+<header>
+  <span id="name">—</span>
+  <span class="tag" id="mode">bulk</span>
+  <span id="meta">正在加载…</span>
+</header>
+
+<footer>
+  <span id="status">—</span>
+  <span>
+    <kbd>空格</kbd> 暂停 ·
+    <kbd>↑</kbd><kbd>↓</kbd> 帧率 ·
+    <kbd>F</kbd> 全屏 ·
+    <kbd>R</kbd> 重播
+  </span>
+</footer>
+
+<div id="paused">已暂停 · 按空格继续</div>
+<script src="/player.js"></script>
+</body>
+</html>

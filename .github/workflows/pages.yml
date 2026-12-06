@@ -1,0 +1,87 @@
+name: Deploy web receiver (GitHub Pages)
+
+# Builds the WebAssembly receiver page and publishes it to GitHub Pages, so the camera
+# decoder is reachable from any phone over HTTPS (needed for `getUserMedia`).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: stable
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: pages
+
+      # Must match `wasm-bindgen` in crates/ct-wasm/Cargo.toml (pinned to 0.2.130).
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          # Creates the Pages site with `build_type=workflow` on the first run.
+          enablement: true
+
+      - name: Build wasm bundle
+        run: |
+          cargo build -p ct-wasm --release --target wasm32-unknown-unknown
+          wasm-bindgen --target web --out-dir web/pkg \
+            target/wasm32-unknown-unknown/release/ct_wasm.wasm
+
+      - name: Assemble site
+        run: |
+          mkdir -p site
+          cp web/receiver.html site/index.html
+          cp web/app.js web/audio.js web/style.css site/
+          cp -r web/pkg site/pkg
+          # Sender side player page, handy for a quick two-tab demo.
+          cp web/player.html site/player.html
+          cp web/player.js site/player.js
+          touch site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

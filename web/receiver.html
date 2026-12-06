@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optical Transfer · 接收端</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">Optical Transfer <span class="dim">接收端</span></div>
+  <nav class="tabs">
+    <button id="tab-file" class="tab active" data-mode="file">文件</button>
+    <button id="tab-audio" class="tab" data-mode="audio">音频</button>
+  </nav>
+  <span id="capture-state" class="badge">未采集</span>
+  <span id="wasm-state" class="badge">WASM 加载中…</span>
+</header>
+
+<main>
+  <section class="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <video id="debug-video" class="hidden" playsinline muted loop></video>
+    <img id="debug-image" class="hidden" alt="调试图片">
+    <div id="stage-hint" class="stage-hint">未开始 · 点击「开始」并允许摄像头权限<br>没有摄像头时，可在右侧选择「本地调试源」</div>
+  </section>
+
+  <aside class="panel">
+    <div class="controls">
+      <button id="btn-start" class="primary">开始</button>
+      <button id="btn-stop" class="ghost" disabled>停止</button>
+      <label><input id="chk-mirror" type="checkbox"> 镜像画面</label>
+      <label class="file-label">本地调试源
+        <input id="input-debug" type="file" accept="video/*,image/*" multiple>
+      </label>
+      <button id="btn-clear-debug" class="ghost" disabled>清除调试源</button>
+    </div>
+
+    <div id="notice" class="notice hidden">
+      <span id="notice-text"></span>
+      <button id="notice-action" class="ghost hidden">切换到音频</button>
+    </div>
+
+    <section id="pane-file" class="pane">
+      <h2>文件接收</h2>
+      <div class="progress"><div id="file-bar" class="bar"></div></div>
+      <div class="stats-grid">
+        <div><span class="label">进度</span><span id="file-progress">0 / 0 帧</span></div>
+        <div><span class="label">识别码数</span><span id="file-codes">0</span></div>
+        <div><span class="label">忽略</span><span id="file-ignored">0</span></div>
+        <div><span class="label">采集帧</span><span id="file-frames">0</span></div>
+      </div>
+      <p id="file-status" class="status">等待二维码…</p>
+      <div id="file-done" class="done hidden">
+        <span>已还原：<strong id="file-name">—</strong> <span id="file-size" class="dim"></span></span>
+        <a id="file-download" class="button primary" download>重新下载</a>
+        <button id="btn-reset-file" class="ghost">再收一个</button>
+      </div>
+    </section>
+
+    <section id="pane-audio" class="pane hidden">
+      <h2>音频接收</h2>
+      <div class="controls">
+        <button id="btn-audio" class="primary">启用声音</button>
+        <span id="audio-state" class="dim">未启用</span>
+      </div>
+      <div id="audio-desc" class="desc dim" style="margin-top:10px">等待流描述…</div>
+      <div class="stats-grid">
+        <div><span class="label">缓冲深度</span><span id="audio-buffer">0.00 s</span></div>
+        <div><span class="label">估算延迟</span><span id="audio-latency">— ms</span></div>
+        <div><span class="label">丢块</span><span id="audio-dropped">0</span></div>
+        <div><span class="label">已播放</span><span id="audio-played">0.0 s</span></div>
+        <div><span class="label">已收块</span><span id="audio-chunks">0</span></div>
+        <div><span class="label">识别码数</span><span id="audio-codes">0</span></div>
+      </div>
+      <p id="audio-status" class="status">等待音频流…</p>
+    </section>
+  </aside>
+</main>
+
+<footer>
+  文件模式：解码喷泉码帧，完成后自动下载；音频模式：按块时间轴调度播放，丢块留静音。
+  摄像头画面会缩放到最长边 1280 px，约 15 fps 采样。也可用本地视频/图片走同一条解码链路。
+</footer>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
