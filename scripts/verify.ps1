@@ -1,10 +1,11 @@
 # One-shot verification: tests, release build, wasm build, end-to-end roundtrips,
-# offline audio decode, and receiver page reachability.
+# offline audio decode, browser sender bindings, and the Pages bundle.
 #
 # Usage:  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify.ps1
 #
 # NOTE: ASCII only on purpose. Windows PowerShell 5.1 reads BOM-less scripts in the
-# legacy ANSI code page, so non-ASCII text would be mangled.
+# legacy ANSI code page, so non-ASCII text would be mangled. (Chinese content lives in
+# the web pages and the Rust tests, not here.)
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 
@@ -17,25 +18,24 @@ function Run-Checked([string]$label, [scriptblock]$block) {
     else { Write-Host "    [ok] $label" -ForegroundColor Green }
 }
 
-Write-Step '1/6 cargo test --workspace'
+Write-Step '1/7 cargo test --workspace'
 $testLog = cargo test --workspace 2>&1 | Out-String
 $testLog.Split("`n") | Where-Object { $_ -match 'test result:' } | ForEach-Object { Write-Host ('    ' + $_.Trim()) }
 # Case sensitive on purpose: "-match" is case insensitive and would match "0 failed".
 if ($testLog -cmatch 'FAILED|error\[') { $failures += 'cargo test'; Write-Host '    [fail] cargo test' -ForegroundColor Red }
 else { Write-Host '    [ok] cargo test --workspace' -ForegroundColor Green }
 
-Write-Step '2/6 release build'
+Write-Step '2/7 release build'
 Run-Checked 'cargo build --release -p ct-cli' { cargo build --release -p ct-cli }
 if (-not (Test-Path 'target\release\ct.exe')) { $failures += 'release binary missing' }
 
-Write-Step '3/6 wasm build'
-# Run in a child PowerShell: build-wasm.ps1 ends with `exit`, which would otherwise
-# terminate this script as well.
+Write-Step '3/7 wasm build'
+# Run in a child PowerShell: build-wasm.ps1 ends with `exit`.
 $buildLog = powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-wasm.ps1') 2>&1 | Out-String
 if ($buildLog -match 'WASM\s+:' ) { Write-Host '    [ok] wasm-bindgen output generated' -ForegroundColor Green }
 if (-not (Test-Path 'web\pkg\ct_wasm_bg.wasm')) { $failures += 'wasm output missing'; Write-Host '    [fail] wasm output missing' -ForegroundColor Red }
 
-Write-Step '4/6 bulk roundtrip (PNG + PDF)'
+Write-Step '4/7 bulk roundtrip (PNG + PDF)'
 $tmp = Join-Path (Get-Location) 'target\verify'
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
@@ -57,7 +57,7 @@ foreach ($name in 'out-png.bin', 'out-pdf.bin') {
     else { Write-Host "    [ok] $name byte identical" -ForegroundColor Green }
 }
 
-Write-Step '5/6 audio stream dump + offline decode'
+Write-Step '5/7 audio stream dump + offline decode'
 $rate = 8000
 $count = $rate * 2
 $ms = New-Object System.IO.MemoryStream
@@ -74,16 +74,28 @@ Run-Checked 'ct recv --audio' { & target\release\ct.exe recv --audio (Join-Path 
 if (-not (Test-Path (Join-Path $tmp 'tone-dec.wav'))) { $failures += 'audio wav missing' }
 else { Write-Host ('    [ok] decoded audio ' + (Get-Item (Join-Path $tmp 'tone-dec.wav')).Length + ' bytes') -ForegroundColor Green }
 
-Write-Step '6/6 receiver page reachable'
+Write-Step '6/7 browser sender bindings (node)'
+$senderLog = node scripts\smoke-sender.mjs 2>&1 | Out-String
+$senderLog.Split("`n") | Where-Object { $_ -match 'render:|SENDER SMOKE|\[fail\]' } | ForEach-Object { Write-Host ('    ' + $_.Trim()) }
+if ($senderLog -notmatch 'SENDER SMOKE: PASSED') { $failures += 'sender smoke'; Write-Host '    [fail] sender smoke' -ForegroundColor Red }
+else { Write-Host '    [ok] sender smoke (file + audio roundtrip)' -ForegroundColor Green }
+
+Write-Step '7/7 GitHub Pages bundle reachable'
 $proc = Start-Process -FilePath 'target\release\ct.exe' -ArgumentList 'serve-recv', '--port', '8797' -PassThru -RedirectStandardOutput (Join-Path $tmp 'serve.log')
 Start-Sleep -Seconds 2
 try {
-    $page = Invoke-WebRequest -Uri 'http://127.0.0.1:8797/' -UseBasicParsing -TimeoutSec 5
+    $landing = Invoke-WebRequest -Uri 'http://127.0.0.1:8797/' -UseBasicParsing -TimeoutSec 5
+    $sender = Invoke-WebRequest -Uri 'http://127.0.0.1:8797/send.html' -UseBasicParsing -TimeoutSec 5
+    $senderJs = Invoke-WebRequest -Uri 'http://127.0.0.1:8797/send.js' -UseBasicParsing -TimeoutSec 5
+    $receiver = Invoke-WebRequest -Uri 'http://127.0.0.1:8797/receiver.html' -UseBasicParsing -TimeoutSec 5
     $wasm = Invoke-WebRequest -Uri 'http://127.0.0.1:8797/pkg/ct_wasm_bg.wasm' -UseBasicParsing -TimeoutSec 5
-    Write-Host "    [ok] receiver.html $($page.StatusCode) $($page.RawContentLength) B; wasm $($wasm.StatusCode) $($wasm.RawContentLength) B" -ForegroundColor Green
+    # The landing page must be index.html (it links to both entry points).
+    $isLanding = $landing.Content -match 'send\.html' -and $landing.Content -match 'receiver\.html'
+    Write-Host ("    [ok] / $($landing.StatusCode) $($landing.RawContentLength) B; send.html $($sender.StatusCode); send.js $($senderJs.RawContentLength) B; receiver.html $($receiver.StatusCode); wasm $($wasm.RawContentLength) B") -ForegroundColor Green
+    if (-not $isLanding) { $failures += 'landing page'; Write-Host '    [fail] landing page is not index.html' -ForegroundColor Red }
 } catch {
-    $failures += "receiver page: $($_.Exception.Message)"
-    Write-Host "    [fail] receiver page: $($_.Exception.Message)" -ForegroundColor Red
+    $failures += "pages bundle: $($_.Exception.Message)"
+    Write-Host "    [fail] pages bundle: $($_.Exception.Message)" -ForegroundColor Red
 } finally {
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
 }

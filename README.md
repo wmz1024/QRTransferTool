@@ -7,17 +7,30 @@
 
 - **文件模式**：≤1 MiB 的文件 → 喷泉码（RaptorQ）→ 二维码帧 → 打印成 PDF / 导出 PNG / 网页轮播；
   接收端用手机拍照、录屏或网页摄像头解码，任意顺序、允许丢 20–25% 的帧。
-- **音频模式**：WAV → 4 bit ADPCM → 分块 + Reed–Solomon → 二维码帧 → 网页轮播；
+- **音频模式**：WAV/MP3 → 4 bit ADPCM → 分块 + Reed–Solomon → 二维码帧 → 网页轮播；
   浏览器接收端边收边播，延迟约 1.8–2.5 s，容忍每块丢 2 个分片。
+- **两种用法**：① 装 CLI（Rust），能力最全（PDF/打印/离线解码）；② **完全网页版**——发送端和接收端都是
+  GitHub Pages 上的静态页面，浏览器本地用 WASM 编码/解码，**不需要任何服务端，也不需要安装**。
 
 这个仓库是纯 Rust 实现（CLI + WASM），没有调用任何现成的「光学传输」库。
 
-## 在线接收页（GitHub Pages）
-
-仓库已配置 GitHub Actions 自动构建并部署接收页（[`.github/workflows/pages.yml`](.github/workflows/pages.yml)）：
-wasm 由 CI 用 `wasm-bindgen` 编译，产物包含 `index.html`、`app.js`、`audio.js`、`style.css` 与 `pkg/`。
+## 在线页面（GitHub Pages，零安装）
 
 **地址：<https://wmz1024.github.io/QRTransferTool/>**
+
+| 页面 | 作用 |
+|---|---|
+| `send.html` | **网页发送端**：选文件或 MP3，浏览器内 WASM 现场编码，全屏轮播二维码；可暂停、拖动进度、全屏 |
+| `receiver.html` | **网页接收端**：摄像头扫二维码，文件自动下载 / 音频边收边播 |
+| `player.html` | CLI 版播放页外观（由 `ct send --play` / `ct stream` 本地提供，Pages 上仅作参考） |
+
+网页版的核心计算全部在浏览器里（[crates/ct-wasm](crates/ct-wasm) 同时导出编码器与解码器）：
+
+- 文件：`WasmFileSender` → 喷泉码帧 → 二维码；接收端 `WasmReceiver`。
+- 音频：`WasmAudioSender`（浏览器 `decodeAudioData` 解 MP3 → 重采样 8 kHz → ADPCM + RS）→ 帧；
+  接收端 `WasmAudioReceiver` 按块在 `AudioContext` 时间轴上调度播放。
+- 实测（Node 里的同一份 wasm，本机）：文件档 **21.6 ms/帧（46 fps）**，音频档首轮 **28.9 ms/帧（35 fps）**、
+  缓存后 ≈0.01 ms/帧；10 fps 的发送预算绰绰有余。
 
 > ⚠️ 部署本身已验证成功（workflow 绿色、产物完整），但这个 GitHub 账号在用户级 Pages 设置里
 > 配置了自定义域名 `log.5mz.org`，而该域名当前**没有 DNS 记录**，所以 `github.io` 会
@@ -31,7 +44,7 @@ HTTPS 属于安全上下文，手机上打开 Pages 地址即可直接授权摄�
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-wasm.ps1
-cargo run -p ct-cli -- serve-recv          # http://127.0.0.1:8080
+cargo run -p ct-cli -- serve-recv          # http://127.0.0.1:8080（/ 是入口页）
 ```
 
 ## 快速开始

@@ -54,7 +54,20 @@ cargo test --workspace
 | 原生 CLI 交叉验证 | 同一批帧解码结果与 wasm 一致 |
 | 接收页静态资源 | `/`、`/app.js`、`/audio.js`、`/style.css`、`/pkg/ct_wasm.js`、`/pkg/ct_wasm_bg.wasm`(810 KB, `application/wasm`) 全部 200 |
 
-## 5. 未在无头环境验证的部分
+## 5. 网页发送端（同一份 wasm，无浏览器）
+
+`node scripts/smoke-sender.mjs`（真实 `web/pkg` 产物）：
+
+| 项目 | 结果 |
+|---|---|
+| `WasmFileSender` → `WasmReceiver` | 8192 B 文件 → 9 帧 → 解出字节完全一致，文件名正确 |
+| `WasmAudioSender` → `WasmAudioReceiver` | 2.0 s 正弦（8 kHz）→ 11 帧 → 描述符正确、16000 采样（= 源码长） |
+| seek | `seek_ms(1500)` 后同一 `seq` 的内容变化，帧头 `frame_index` 仍单调 |
+| **渲染耗时（文件档）** | **21.6 ms/帧（46 fps）** |
+| **渲染耗时（音频档）** | 首轮 **28.9 ms/帧（35 fps）**；循环缓存后 ≈0.01 ms/帧 |
+| 10 fps 发送预算 | 占用约 22–29%，中低端设备仍有 2–3× 余量 |
+
+## 6. 未在无头环境验证的部分
 
 - 真实**屏幕 → 摄像头**采到率（受屏幕亮度、对焦、角度、摩尔纹影响）。代码已提供
   `--profile screen/robust`、`--module-px`、`--fps`、`--shards/--parity` 等调参口，
@@ -63,7 +76,7 @@ cargo test --workspace
 - 浏览器真实 `AudioContext` 播放（需要用户手势与声卡）。已用相同调度算法在
   `web/audio.js` 中实现，并用 wasm PCM 直灌验证了数据面。
 
-## 6. 复现命令
+## 7. 复现命令
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify.ps1     # 6 项检查

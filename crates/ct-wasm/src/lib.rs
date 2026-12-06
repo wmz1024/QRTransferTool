@@ -1,4 +1,4 @@
-//! WebAssembly bindings used by the browser receiver page.
+//! WebAssembly bindings for the browser pages.
 //!
 //! Two independent decoders are exposed:
 //!
@@ -8,10 +8,15 @@
 //! Both take RGBA frames straight from a canvas (`feed_rgba`) and return small JSON
 //! status strings, so the JavaScript side stays trivial and no serde adapter is needed.
 //!
+//! The [`sender`] module adds the encoder side used by the static GitHub Pages sender
+//! page (no server involved: the browser encodes the file or audio locally).
+//!
 //! The heavy lifting (QR detection, fountain / erasure decoding, container validation)
 //! is shared with the native crates.  Everything here is deliberately panic free: a
 //! camera frame is untrusted input, so every length is validated and every failure is
 //! reported as an `"error"` field in the returned JSON instead of an abort.
+
+pub mod sender;
 
 use ct_proto::{FeedResult, Session};
 use ct_stream::{FeedOutcome, StreamDecoder, StreamDesc};

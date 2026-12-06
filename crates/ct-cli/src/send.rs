@@ -9,8 +9,8 @@ use ct_qr::QrOptions;
 
 use crate::source::BulkSource;
 
-/// Bytes of every frame that are not symbol payload: 32 byte header + 4 byte FEC id.
-pub const FRAME_OVERHEAD: usize = 36;
+/// Bytes of every frame that are not symbol payload (single source: the protocol crate).
+pub const FRAME_OVERHEAD: usize = ct_proto::FRAME_OVERHEAD;
 
 #[derive(Parser, Debug)]
 pub struct SendArgs {

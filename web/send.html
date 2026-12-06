@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optical Transfer · 网页发送端</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body class="send-body">
+
+<header class="topbar send-topbar">
+  <div class="brand">Optical Transfer <span class="dim">网页发送端</span></div>
+  <nav class="tabs">
+    <button id="tab-file" class="tab active" data-mode="file" type="button">文件</button>
+    <button id="tab-audio" class="tab" data-mode="audio" type="button">音频</button>
+  </nav>
+  <a class="send-home-link" href="./index.html" title="返回入口页">入口</a>
+  <span id="wasm-state" class="badge">WASM 加载中…</span>
+</header>
+
+<main class="send-stage" id="stage">
+  <div class="send-qr-wrap" id="qr-wrap">
+    <canvas id="qr-canvas" class="send-qr hidden" width="1" height="1" aria-label="二维码画布"></canvas>
+  </div>
+
+  <div class="send-empty" id="empty">
+    <div class="send-empty-title">选择文件或音频，开始轮播二维码</div>
+    <div class="send-empty-text">
+      文件会被编码成二维码动画，另一台设备用「接收端」扫描即可还原。<br>
+      也可以点「全屏」后把手机摄像头对准本屏幕。
+    </div>
+  </div>
+
+  <div class="send-toast hidden" id="toast" role="alert">
+    <span id="toast-text"></span>
+    <span class="send-toast-hint">点击关闭</span>
+  </div>
+
+  <div class="send-loader hidden" id="loader">
+    <div class="send-loader-title">正在准备…</div>
+    <div class="send-loader-text" id="loader-text"></div>
+    <div class="send-loader-bar"><span></span></div>
+  </div>
+</main>
+
+<section class="send-controls" id="controls" aria-label="播放控制">
+  <div class="send-control-row">
+    <button id="btn-play" class="primary" type="button" disabled>播放</button>
+    <button id="btn-restart" class="ghost" type="button" disabled>重启</button>
+    <button id="btn-fullscreen" class="ghost" type="button">全屏</button>
+    <label class="send-check" title="文件播完一轮后自动从头开始">
+      <input id="chk-loop" type="checkbox" checked>
+      循环
+    </label>
+    <span class="send-spacer"></span>
+
+    <div class="send-picker" id="file-options">
+      <select id="sel-profile" class="send-select" title="文件编码档：屏幕 / 打印 / 抗模糊">
+        <option value="screen" selected>screen 屏幕档</option>
+        <option value="print">print 打印档</option>
+        <option value="robust">robust 抗模糊</option>
+      </select>
+      <input id="input-file" type="file" hidden>
+      <button id="btn-file" class="primary" type="button">选择文件…</button>
+    </div>
+
+    <div class="send-picker hidden" id="audio-options">
+      <select id="sel-preset" class="send-select" title="音频预设">
+        <option value="voice" selected>voice 8 kHz</option>
+        <option value="voice-low">voice-low 6 kHz</option>
+        <option value="wide">wide 16 kHz</option>
+        <option value="latency">latency 2+2</option>
+        <option value="efficient">efficient 4+2</option>
+      </select>
+      <input id="input-audio" type="file" accept="audio/*" hidden>
+      <button id="btn-audio-file" class="primary" type="button">选择音频…</button>
+    </div>
+  </div>
+
+  <div class="send-seek-row">
+    <input id="seek" class="send-range" type="range" min="0" max="0" step="1" value="0" disabled
+           aria-label="播放进度">
+    <span id="time-label" class="send-time">0 / 0</span>
+  </div>
+
+  <div class="send-status-row">
+    <span class="badge" id="stat-mode">空闲</span>
+    <span id="stat-frames">未开始</span>
+    <span id="stat-fps">— fps</span>
+    <span id="stat-session">会话 —</span>
+    <span id="stat-detail" class="dim"></span>
+  </div>
+  <div class="send-status-row">
+    <span id="stat-hint" class="send-hint-text">
+      空格 播放/暂停 · F 全屏 · ←/→ 后退/前进 5 秒（音频）或 5 帧（文件）
+    </span>
+  </div>
+</section>
+
+<script type="module" src="./send.js"></script>
+</body>
+</html>

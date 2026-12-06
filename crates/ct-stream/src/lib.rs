@@ -20,6 +20,28 @@ use ct_proto::frame::{build_frame, flags, parse_frame, FrameHeader, FrameKind};
 pub use desc::StreamDesc;
 pub use rs::RsCodec;
 
+/// Linear re-sampler used by both the CLI and the browser sender.
+///
+/// Good enough for narrow band speech at the ratios we care about (`44.1 kHz` /
+/// `48 kHz` down to `8 kHz`); the codec that follows is 4 bit ADPCM anyway.
+pub fn resample(input: &[i16], from: u32, to: u32) -> Vec<i16> {
+    if from == to || input.is_empty() || from == 0 || to == 0 {
+        return input.to_vec();
+    }
+    let ratio = to as f64 / from as f64;
+    let out_len = ((input.len() as f64) * ratio).round().max(1.0) as usize;
+    let mut out = Vec::with_capacity(out_len);
+    for index in 0..out_len {
+        let position = index as f64 / ratio;
+        let base = position.floor() as usize;
+        let fraction = position - base as f64;
+        let a = input[base.min(input.len() - 1)] as f64;
+        let b = input[(base + 1).min(input.len() - 1)] as f64;
+        out.push((a + (b - a) * fraction).round() as i16);
+    }
+    out
+}
+
 /// How many missing chunks may pass before we give up on a chunk and emit silence.
 const GAP_TOLERANCE: u32 = 2;
 
@@ -229,6 +251,16 @@ impl StreamEncoder {
     /// chunk index keeps increasing, so a looping player produces one continuous stream
     /// (chunk `n` simply maps back onto the source again).
     pub fn frame(&self, seq: usize) -> Vec<u8> {
+        self.frame_at(seq, 0)
+    }
+
+    /// Like [`Self::frame`], but the *content* is rotated by `chunk_offset` chunks while
+    /// the emitted `chunk_index` keeps growing monotonically.
+    ///
+    /// This is what the browser sender's progress bar needs: seeking must not rewind the
+    /// receiver's playback clock (the receiver derives content time from `chunk_index`),
+    /// it only changes which audio is playing at that clock position.
+    pub fn frame_at(&self, seq: usize, chunk_offset: u32) -> Vec<u8> {
         let cycle = self.cycle_len();
         let position = seq % cycle;
         if position == 0 {
@@ -239,7 +271,9 @@ impl StreamEncoder {
         let per_chunk = self.desc.frames_per_chunk() as usize;
         let chunk_global = (data_index / per_chunk) as u32;
         let shard = (data_index % per_chunk) as u8;
-        let chunk = &self.chunks[(chunk_global as usize) % self.chunks.len()];
+        let chunk_count = self.chunks.len() as u64;
+        let local = ((chunk_global as u64 + chunk_offset as u64) % chunk_count) as usize;
+        let chunk = &self.chunks[local];
         let header = FrameHeader {
             flags: flags::STREAM_DATA,
             session: self.session,
@@ -703,5 +737,87 @@ mod waveform_checks {
         let expected = &source[source.len() - 4000..];
         let snr = snr_db(expected, tail);
         assert!(snr > 12.0, "audio after a lost chunk is misaligned: {snr:.1} dB");
+    }
+}
+
+#[cfg(test)]
+mod sender_support_tests {
+    use super::*;
+
+    fn sine(rate: u32, seconds: f32, freq: f32) -> Vec<i16> {
+        let count = (rate as f32 * seconds) as usize;
+        (0..count)
+            .map(|i| {
+                (9000.0 * (2.0 * std::f32::consts::PI * freq * i as f32 / rate as f32).sin()) as i16
+            })
+            .collect()
+    }
+
+    fn config() -> StreamConfig {
+        StreamConfig {
+            sample_rate: 8000,
+            shards: 3,
+            parity: 2,
+            symbol_size: 512,
+            fps: 10,
+        }
+    }
+
+    #[test]
+    fn frame_at_rotates_content_but_keeps_monotonic_index() {
+        let pcm = sine(8000, 2.0, 440.0);
+        let encoder = StreamEncoder::new("tone", &pcm, &config()).unwrap();
+        assert!(encoder.n_chunks() >= 3);
+        let per_chunk = encoder.desc().frames_per_chunk() as usize;
+
+        // First data frame (seq 1) is chunk 0, shard 0.
+        let plain = encoder.frame_at(1, 0);
+        let offset = encoder.frame_at(1, 1);
+        let (plain_header, plain_body) = ct_proto::parse_frame(&plain).unwrap();
+        let (offset_header, offset_body) = ct_proto::parse_frame(&offset).unwrap();
+
+        assert_eq!(plain_header.frame_index, offset_header.frame_index);
+        assert_eq!(offset_header.frame_index, 0);
+        assert_ne!(plain_body, offset_body, "offset must change the chunk content");
+
+        // The rotated frame equals the frame of the next chunk from a plain stream.
+        let next_chunk_first = encoder.frame_at(1 + per_chunk, 0);
+        let (_, next_body) = ct_proto::parse_frame(&next_chunk_first).unwrap();
+        assert_eq!(offset_body, next_body);
+
+        // The descriptor frame is unaffected by the offset.
+        assert_eq!(encoder.frame_at(0, 0), encoder.frame_at(0, 5));
+    }
+
+    #[test]
+    fn offset_frame_sequence_still_decodes() {
+        let pcm = sine(8000, 2.0, 523.25);
+        let encoder = StreamEncoder::new("tone", &pcm, &config()).unwrap();
+        let mut decoder = StreamDecoder::new();
+        // Play two full cycles, with the content rotated by one chunk: the decoder must
+        // still produce ordered PCM (it only looks at chunk_index, not at content).
+        for seq in 0..encoder.cycle_len() * 2 {
+            decoder.feed(&encoder.frame_at(seq, 1));
+        }
+        let ready = decoder.take_ready();
+        assert!(!ready.is_empty());
+        let mut previous = None;
+        for (index, samples) in ready {
+            if let Some(prev) = previous {
+                assert!(index > prev);
+            }
+            assert!(!samples.is_empty());
+            previous = Some(index);
+        }
+    }
+
+    #[test]
+    fn resample_keeps_duration_and_is_noop_for_same_rate() {
+        let input = sine(48_000, 0.5, 440.0);
+        let out = resample(&input, 48_000, 8_000);
+        assert!((out.len() as i64 - 4000).abs() <= 2, "len={}", out.len());
+        assert!(out.iter().any(|&s| s != 0));
+        assert_eq!(resample(&input, 48_000, 48_000), input);
+        assert!(resample(&[], 48000, 8000).is_empty());
     }
 }

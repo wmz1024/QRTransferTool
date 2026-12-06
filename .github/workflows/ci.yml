@@ -70,6 +70,11 @@ jobs:
       - name: wasm-bindgen
         run: wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/ct_wasm.wasm
 
+      # Round trips the browser sender classes through the browser receiver classes:
+      # file bytes and audio PCM, plus the per frame render cost the UI depends on.
+      - name: Sender smoke test (node)
+        run: node scripts/smoke-sender.mjs
+
       - name: Upload web bundle
         uses: actions/upload-artifact@v4
         with:

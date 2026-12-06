@@ -95,7 +95,22 @@ seq%cycle == 0        -> 流描述帧（JSON，每轮重发，迟到的接收端
 
 `ct inspect --stream <wav>` 会按不同采到率打印实时余量。
 
-## 7. 已知弱点
+## 7. 进度与 seek（浏览器发送端）
+
+网页发送端拖动进度条时**不能**把 `chunk_index` 归零：接收端用 `index × chunk_ms` 推导播放时间，
+index 回退会被当成「已经播过的块」丢掉，听起来就是断音。所以发送端把两件事分开：
+
+- `chunk_index`（帧头里的 `frame_index`）只增不减，永远单调；
+- 内容按 `(chunk_index + seek_offset) mod total_chunks` 取块。
+
+实现是 `ct_stream::StreamEncoder::frame_at(seq, chunk_offset)`（`frame(seq)` 等价于
+`frame_at(seq, 0)`）。拖动进度条只需设置 `seek_offset = (ms / chunk_ms) % total_chunks`
+（`WasmAudioSender::seek_ms`），**接收端零改动**：时间轴继续走，只是内容换了位置。
+循环播放同理，`seq` 无限增长、`chunk_index` 继续涨、内容自然回绕到开头。
+
+文件档不需要这套：喷泉码任意乱序都能拼，进度条直接换算成帧序号。
+
+## 8. 已知弱点
 
 - 块边界会重置 ADPCM 状态，听感上是极轻微的「台阶」，不是可闻爆音（测试 SNR > 15 dB）。
 - 单向链路没有回传，无法重传或自适应码率；只能靠预设与冗余参数先验选择。

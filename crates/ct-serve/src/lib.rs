@@ -236,11 +236,14 @@ pub fn serve_static(root: PathBuf, opts: ServeOptions) -> Result<Server, ServeEr
         let url = request.url().to_string();
         let path = url.split('?').next().unwrap_or("/");
         let target = if path == "/" || path.is_empty() {
-            let receiver = root.join("receiver.html");
-            if receiver.exists() {
-                receiver
+            // GitHub Pages serves `index.html` for `/`, so the local server must do the
+            // same (the landing page links to the sender and receiver pages). Older
+            // builds only had receiver.html, hence the fallback.
+            let index = root.join("index.html");
+            if index.exists() {
+                index
             } else {
-                root.join("index.html")
+                root.join("receiver.html")
             }
         } else {
             match safe_join(&root, path) {

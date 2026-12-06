@@ -63,12 +63,16 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p site
-          cp web/receiver.html site/index.html
+          # Landing page (sender / receiver entry points).
+          cp web/index.html site/index.html
+          # Static sender (encodes in the browser, no server involved).
+          cp web/send.html web/send.js site/
+          # Camera receiver.
+          cp web/receiver.html site/receiver.html
+          # Sender page served by the CLI (`ct send --play` / `ct stream`).
+          cp web/player.html web/player.js site/
           cp web/app.js web/audio.js web/style.css site/
           cp -r web/pkg site/pkg
-          # Sender side player page, handy for a quick two-tab demo.
-          cp web/player.html site/player.html
-          cp web/player.js site/player.js
           touch site/.nojekyll
 
       - name: Upload Pages artifact

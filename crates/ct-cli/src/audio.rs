@@ -58,23 +58,9 @@ pub fn load_mono(path: &Path) -> anyhow::Result<(Vec<i16>, u32)> {
     Ok((mono, spec.sample_rate))
 }
 
-/// Linear resampler. Good enough for narrow band speech at these ratios.
+/// Linear resampler, shared with the browser sender (`ct_stream::resample`).
 pub fn resample(input: &[i16], from: u32, to: u32) -> Vec<i16> {
-    if from == to || input.is_empty() {
-        return input.to_vec();
-    }
-    let ratio = to as f64 / from as f64;
-    let out_len = ((input.len() as f64) * ratio).round().max(1.0) as usize;
-    let mut out = Vec::with_capacity(out_len);
-    for i in 0..out_len {
-        let position = i as f64 / ratio;
-        let index = position.floor() as usize;
-        let fraction = position - index as f64;
-        let a = input[index.min(input.len() - 1)] as f64;
-        let b = input[(index + 1).min(input.len() - 1)] as f64;
-        out.push((a + (b - a) * fraction).round() as i16);
-    }
-    out
+    ct_stream::resample(input, from, to)
 }
 
 /// Write 16 bit mono WAV (used by the offline decoder test harness and `ct recv --audio`).

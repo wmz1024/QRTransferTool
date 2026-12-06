@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optical Transfer · 屏幕到摄像头的光链路传输</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body class="home-body">
+
+<header class="topbar">
+  <div class="brand">Optical Transfer <span class="dim">光链路传输</span></div>
+  <nav class="home-nav">
+    <a class="button primary" href="./send.html">发送端</a>
+    <a class="button ghost" href="./receiver.html">接收端</a>
+  </nav>
+</header>
+
+<main class="home-main">
+  <section class="home-hero">
+    <h1>屏幕 → 摄像头 · 纯浏览器二维码传输</h1>
+    <p class="dim">
+      把文件或音频在本地编码成二维码动画，用另一台设备的摄像头扫回。
+      无后端、无上传、无安装，打开两个网页就能传。
+    </p>
+  </section>
+
+  <section class="home-cards">
+    <a class="home-card" href="./send.html">
+      <span class="home-card-tag">发送端</span>
+      <h2>选择文件 / 音频</h2>
+      <p>
+        浏览器内 WASM 编码并轮播二维码。文件走喷泉码（丢帧也能补），
+        音频走窄带 ADPCM 流，可暂停、拖动进度、全屏播放。
+      </p>
+      <span class="home-card-cta">打开发送端 →</span>
+    </a>
+    <a class="home-card" href="./receiver.html">
+      <span class="home-card-tag">接收端</span>
+      <h2>打开摄像头扫描</h2>
+      <p>
+        摄像头对准发送端屏幕，实时还原文件（完成后自动下载）或播放音频。
+        需要 https / localhost 环境下的摄像头权限。
+      </p>
+      <span class="home-card-cta">打开接收端 →</span>
+    </a>
+  </section>
+
+  <section class="home-note">
+    <h2 class="home-note-title">命令行播放页</h2>
+    <p>
+      本仓库的 CLI 也能当发送端：<code>ct send &lt;file&gt; --play</code> 或
+      <code>ct stream &lt;wav&gt;</code> 会在本地启动播放页
+      <a href="./player.html">./player.html</a>，手机浏览器打开即可播放二维码动画。
+      该页面依赖 CLI 的本地 HTTP 服务，在 GitHub Pages 上没有实际内容。
+    </p>
+    <p>
+      项目地址：
+      <a href="https://github.com/wmz1024/QRTransferTool" target="_blank" rel="noreferrer">github.com/wmz1024/QRTransferTool</a>
+    </p>
+  </section>
+
+  <section class="home-notes">
+    <div>
+      <h3>文件模式</h3>
+      <p class="dim">≤ 1 MiB，帧序列循环播放；接收端收齐后自动下载原文件。</p>
+    </div>
+    <div>
+      <h3>音频模式</h3>
+      <p class="dim">窄带对讲机音质（8 kHz ADPCM），接收端按块时间轴连续播放。</p>
+    </div>
+    <div>
+      <h3>使用建议</h3>
+      <p class="dim">发送端尽量全屏、提高屏幕亮度；接收端画面中只放一个二维码，保持稳定。</p>
+    </div>
+  </section>
+</main>
+
+<footer class="home-footer">
+  纯前端 · 文件不会离开你的设备 · 深色界面为长时间注视二维码优化
+</footer>
+
+</body>
+</html>

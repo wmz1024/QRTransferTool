@@ -26,6 +26,13 @@ pub const MAX_CONTAINER_BYTES: u64 = 8 << 20;
 /// Maximum symbol payload accepted by the protocol.
 pub const MAX_SYMBOL_SIZE: u16 = 8192;
 
+/// Bytes of a bulk frame that are not symbol payload: the 32 byte frame header plus the
+/// 4 byte RaptorQ FEC payload id.
+///
+/// `symbol_size = qr_byte_capacity - FRAME_OVERHEAD` is what keeps a frame exactly as
+/// large as one QR symbol can carry.
+pub const FRAME_OVERHEAD: usize = frame::HEADER_LEN + 4;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ProtoError {
     #[error("frame too short: {0} bytes")]
