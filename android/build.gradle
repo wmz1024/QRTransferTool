@@ -1,0 +1,6 @@
+// Root build script. The Android Gradle Plugin version is pinned here; the matching
+// Gradle version is 8.7 (see android/README.md and .github/workflows/android.yml).
+
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

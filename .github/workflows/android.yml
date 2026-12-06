@@ -1,0 +1,106 @@
+name: Android APK
+
+# Builds the installable QR receiver APK: the repository's web/ receiver page packaged
+# into a WebView, where the camera permission is granted by the app itself instead of a
+# browser prompt. The APK is uploaded as a workflow artifact and attached to the
+# `apk-latest` release so it can be downloaded from a plain URL.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'web/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # rust-toolchain.toml pins a local channel; CI resolves stable for runner speed.
+  RUSTUP_TOOLCHAIN: stable
+
+jobs:
+  apk:
+    name: assemble debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      # Must match `wasm-bindgen` in crates/ct-wasm/Cargo.toml (pinned to 0.2.130).
+      - name: Install wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+
+      - name: Build wasm bundle (web/pkg)
+        run: |
+          cargo build -p ct-wasm --release --target wasm32-unknown-unknown
+          wasm-bindgen --target web --out-dir web/pkg \
+            target/wasm32-unknown-unknown/release/ct_wasm.wasm
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: gradle -p android assembleDebug --no-daemon --stacktrace
+
+      - name: Show APK
+        run: ls -lh android/app/build/outputs/apk/debug/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qrtransfer-receiver-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Publish APK to the apk-latest release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: QR Transfer Receiver (latest APK)
+          body: |
+            Debug-signed Android receiver APK, built from `${{ github.sha }}`.
+
+            把仓库里的接收页 `web/receiver.html` 打包进 WebView：通过
+            `WebViewAssetLoader` 以 `https://appassets.androidplatform.net` 安全上下文提供资源，
+            App 内直接授予摄像头权限，不依赖浏览器 / GitHub Pages。
+
+            安装：手机允许「未知来源」后直接安装 `app-debug.apk`。
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+          fail_on_unmatched_files: true

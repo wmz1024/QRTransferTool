@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">QR 接收器</string>
+    <string name="camera_permission_required">需要摄像头权限才能扫描二维码。请在系统设置中允许本应用使用摄像头。</string>
+</resources>

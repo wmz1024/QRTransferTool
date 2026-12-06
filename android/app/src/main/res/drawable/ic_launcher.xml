@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple QR-code style launcher icon, drawn as a vector to avoid binary assets. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF101418"
+        android:pathData="M0,0h108v108h-108z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M14,14h28v28h-28z" />
+    <path
+        android:fillColor="#FF101418"
+        android:pathData="M20,20h16v16h-16z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M25,25h6v6h-6z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M66,14h28v28h-28z" />
+    <path
+        android:fillColor="#FF101418"
+        android:pathData="M72,20h16v16h-16z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M77,25h6v6h-6z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M14,66h28v28h-28z" />
+    <path
+        android:fillColor="#FF101418"
+        android:pathData="M20,72h16v16h-16z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M25,77h6v6h-6z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M54,14h6v6h-6zM54,26h6v6h-6zM54,38h6v6h-6zM48,44h12v6h-12z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M52,56h6v6h-6zM64,56h6v6h-6zM76,56h6v6h-6zM88,56h6v6h-6z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M52,68h6v6h-6zM64,68h6v6h-6zM88,68h6v6h-6z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M52,80h6v6h-6zM64,80h6v6h-6zM76,80h6v6h-6zM88,80h6v6h-6z" />
+    <path
+        android:fillColor="#FF2EE6A8"
+        android:pathData="M52,92h6v6h-6zM76,92h6v6h-6z" />
+</vector>

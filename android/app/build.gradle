@@ -1,0 +1,78 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The receiver page and its wasm bundle live in the repository level web/ directory and
+// are copied into the APK assets right before every build. They are generated artifacts:
+// web/pkg comes from wasm-bindgen, and app/src/main/assets/web/ is git-ignored.
+def repoWebDir = rootProject.file('../web')
+
+tasks.register('copyWeb', Copy) {
+    description = 'Copy the repository web/ directory into app/src/main/assets/web'
+    group = 'build'
+    from(repoWebDir) {
+        exclude '**/*.map'
+    }
+    into 'src/main/assets/web'
+    doFirst {
+        def wasmJs = new File(repoWebDir, 'pkg/ct_wasm.js')
+        if (!wasmJs.isFile()) {
+            throw new GradleException(
+                    "web/pkg/ct_wasm.js is missing. Build the wasm bundle first " +
+                    "(scripts/build-wasm.ps1 on Windows, or the 'Build wasm bundle' " +
+                    "step in .github/workflows/android.yml on CI).")
+        }
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn 'copyWeb'
+}
+
+// The assets are merged into the APK by variant specific tasks; make sure the copy runs
+// before them instead of relying on preBuild ordering alone.
+tasks.configureEach { task ->
+    if ((task.name.startsWith('merge') || task.name.startsWith('package'))
+            && task.name.endsWith('Assets')) {
+        task.dependsOn 'copyWeb'
+    }
+}
+
+tasks.register('cleanWeb', Delete) {
+    delete 'src/main/assets/web'
+}
+
+tasks.named('clean') {
+    dependsOn 'cleanWeb'
+}
+
+android {
+    namespace 'com.qrtransfer.receiver'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.qrtransfer.receiver'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Keep the decoder wasm stored uncompressed. AssetManager.open() would transparently
+    // decompress it anyway, but streaming WebAssembly instantiation is happiest when the
+    // bytes are served as-is.
+    androidResources {
+        noCompress 'wasm'
+    }
+}
+
+dependencies {
+    // WebViewAssetLoader: serves assets from https://appassets.androidplatform.net,
+    // which is a secure context, so navigator.mediaDevices.getUserMedia() works.
+    implementation 'androidx.webkit:webkit:1.10.0'
+}
