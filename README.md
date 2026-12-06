@@ -14,9 +14,18 @@
 
 ## 在线接收页（GitHub Pages）
 
-**<https://wmz1024.github.io/QRTransferTool/>** —— 由 [`.github/workflows/pages.yml`](.github/workflows/pages.yml)
-自动构建并部署，手机/电脑浏览器直接打开即可用摄像头解码（HTTPS 属于安全上下文，手机上也能授权摄像头，
-不必把 wasm 搬到自己电脑的 localhost）。
+仓库已配置 GitHub Actions 自动构建并部署接收页（[`.github/workflows/pages.yml`](.github/workflows/pages.yml)）：
+wasm 由 CI 用 `wasm-bindgen` 编译，产物包含 `index.html`、`app.js`、`audio.js`、`style.css` 与 `pkg/`。
+
+**地址：<https://wmz1024.github.io/QRTransferTool/>**
+
+> ⚠️ 部署本身已验证成功（workflow 绿色、产物完整），但这个 GitHub 账号在用户级 Pages 设置里
+> 配置了自定义域名 `log.5mz.org`，而该域名当前**没有 DNS 记录**，所以 `github.io` 会
+> 301 到 `log.5mz.org`，浏览器打不开。二选一修复：
+> 1. GitHub → Settings → Pages（用户级）删除自定义域名 `log.5mz.org`，之后上面的 github.io 地址可用；
+> 2. 或在 DNS 里加 `log.5mz.org CNAME wmz1024.github.io`，之后访问 `https://log.5mz.org/QRTransferTool/`。
+
+HTTPS 属于安全上下文，手机上打开 Pages 地址即可直接授权摄像头解码，不必把 wasm 搬到自己电脑的 localhost。
 
 想在本地起同样的页面：
 
