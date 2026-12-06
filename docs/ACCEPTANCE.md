@@ -65,7 +65,19 @@ cargo test --workspace
 | seek | `seek_ms(1500)` 后同一 `seq` 的内容变化，帧头 `frame_index` 仍单调 |
 | **渲染耗时（文件档）** | **21.6 ms/帧（46 fps）** |
 | **渲染耗时（音频档）** | 首轮 **28.9 ms/帧（35 fps）**；循环缓存后 ≈0.01 ms/帧 |
-| 10 fps 发送预算 | 占用约 22–29%，中低端设备仍有 2–3× 余量 |
+| 10 fps 发送预算 | 占用约 15–22%，中低端设备仍有 3–6× 余量 |
+
+真实浏览器（headless Edge + CDP，非仅 DOM 断言）：
+
+| 项目 | 结果 |
+|---|---|
+| `send.html` 加载 | 状态徽章 `WASM 就绪`，无错误提示；`/pkg/ct_wasm_bg.wasm` 938,829 B |
+| 文件交互 | 注入 `File` 触发 change → 自动编码播放：`已发第 1 / 3 帧`、详情 `2.0 KiB · 1 页 · 1696 B/帧 · 1 块 · gzip`、canvas 内部 145×145（模块级）、CSS 313×313、黑像素 9,514、进度条 max=2 |
+| 音频交互 | 合成 WAV → 解码/重采样/编码：`音频 · voice`、`已发第 12 帧`、`8000 Hz · 块 1/1 · 需求 6.5 KB/s · 余量 1.23×`、无错误 toast |
+| 控制条自动隐藏 | 6 s 无操作后 `#controls` 进入 `send-hidden`、`body` 进入 `send-idle` |
+| 入口页 | `index.html` 的发送端/接收端/CLI 播放页/GitHub 链接齐全 |
+
+真实浏览器验证脚本与环境是临时产物（未提交），结果来自本地 `ct serve-recv --dir web` + headless Edge。
 
 ## 6. 未在无头环境验证的部分
 
