@@ -36,6 +36,14 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+
+    packaging {
+        jniLibs {
+            // cargo-ndk copies every cdylib it produced, including ct-wasm's, which is
+            // statically linked into libct_android.so and never loaded by itself.
+            excludes += ['**/libct_wasm.so']
+        }
+    }
 }
 
 dependencies {
