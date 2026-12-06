@@ -32,6 +32,18 @@
 - 实测（Node 里的同一份 wasm，本机）：文件档 **21.6 ms/帧（46 fps）**，音频档首轮 **28.9 ms/帧（35 fps）**、
   缓存后 ≈0.01 ms/帧；10 fps 的发送预算绰绰有余。
 
+### 接收端的三条识别路径（手机拍屏幕的可靠性来源）
+
+| 顺序 | 识别器 | 说明 |
+|---|---|---|
+| 1 | 浏览器 `BarcodeDetector`（Chrome/Android 上的 ML Kit） | 只用来**定位**二维码，抠出区域放大后仍由我们自己的 wasm 解码，二进制安全；不支持时直接跳过 |
+| 2 | 内置 wasm 识别（quirc → 中心裁剪 → rqrr） | 每帧都跑，速度快 |
+| 3 | 内置 vendored **ZXing-C++ 3.1.8**（[web/vendor/zxing](web/vendor/zxing)） | 前两条都没解出时才懒加载，最多隔帧跑一次；输出**原始字节**直接喂协议解码器 |
+
+为什么加 ZXing：模拟"手机拍屏幕"（16 组模糊×缩放，1280×720 与 1920×1080 各 16 组）时，
+内置 quirc/rqrr **一组都没解出**，ZXing-C++ 解出 **12 组**，且全部通过帧头 CRC 校验。
+三条路径共用同一套协议解码，所以文件/音频逻辑没有分叉。
+
 > ⚠️ 部署本身已验证成功（workflow 绿色、产物完整），但这个 GitHub 账号在用户级 Pages 设置里
 > 配置了自定义域名 `log.5mz.org`，而该域名当前**没有 DNS 记录**，所以 `github.io` 会
 > 301 到 `log.5mz.org`，浏览器打不开。二选一修复：
@@ -49,15 +61,20 @@ cargo run -p ct-cli -- serve-recv          # http://127.0.0.1:8080（/ 是入口
 
 ## Android 接收器（APK）
 
-手机浏览器扫码识别不稳定时，可以直接装 APK：它把接收页打包进 WebView（本地
-`appassets.androidplatform.net` https 源），**不依赖 GitHub Pages、不需要 https 站点**，
-App 内自动授予摄像头权限。
+手机浏览器扫码识别不稳定时，直接装 APK。两种实现，**扫码优先用原生版**：
 
-- 下载：<https://github.com/wmz1024/QRTransferTool/releases/download/apk-latest/app-debug.apk>
+| 版本 | 大小 | 说明 |
+|---|---|---|
+| **原生版（推荐）** | ≈16 MB | CameraX 取景 + **Google ML Kit** 原生扫码（扫码最稳）+ Rust JNI 解协议（文件/音频全支持）+ `AudioTrack` 播放；不依赖 WebView 与网络 |
+| WebView 版 | ≈1.4 MB | 内嵌整个接收页（wasm + ZXing 兜底），体积小；扫码能力取决于手机 WebView |
+
+- 原生版下载：<https://github.com/wmz1024/QRTransferTool/releases/download/apk-native-latest/app-debug.apk>
+- WebView 版下载：<https://github.com/wmz1024/QRTransferTool/releases/download/apk-latest/app-debug.apk>
 - 全部版本页：<https://github.com/wmz1024/QRTransferTool/releases>
-- 安装：手机允许「安装未知来源应用」后安装；打开后点「开始」并允许摄像头，底部可选文件/音频。
-- 源码：[android/](android/README.md)；由 [`.github/workflows/android.yml`](.github/workflows/android.yml)
-  在 CI 里构建（Rust wasm + Gradle）并自动发布到 `apk-latest` release。
+- 安装：手机允许「安装未知来源应用」后安装（debug 签名，非上架包）；打开后点「开始」并允许摄像头。
+- 原生版源码：[android-native/](android-native/) + JNI 层 [crates/ct-android](crates/ct-android)，
+  由 [`.github/workflows/android-native.yml`](.github/workflows/android-native.yml) 构建并发布到 `apk-native-latest`。
+- WebView 版源码：[android/](android/README.md) + [`.github/workflows/android.yml`](.github/workflows/android.yml)，发布到 `apk-latest`。
 
 ## 手机扫不到二维码？按这个顺序排查
 
@@ -65,7 +82,8 @@ App 内自动授予摄像头权限。
 2. **拉近距离**：手机取景框里二维码应至少占 1/3，代码越大越容易识别。
 3. **对焦与反光**：轻点手机画面让摄像头重新对焦；避开顶灯/窗户在屏幕上的反光；把屏幕亮度调高。
 4. **换角度消摩尔纹**：屏幕上出现彩色条纹（摩尔纹）时稍微前后移动或倾斜手机。
-5. **看诊断数字**：接收页状态徽章会显示「采集 fps · 分辨率 · 解码 ms」，音频面板有「识别码数」。
+5. **看诊断数字**：接收页状态徽章会显示「采集 fps · 分辨率 · 解码 ms · 识别路径」，
+   音频面板有「识别码数」。路径显示 `native`/`zxing`/`wasm` 表示是哪一级识别器出的码。
    如果识别码数一直是 0，说明是**识别**问题（不是解码慢）；如果码数在涨但声音断续，才是解码/带宽问题。
 6. **保存画面**：新版接收页有「保存当前画面」按钮，会把摄像头原始画面存成 PNG——真机排查时可以直接看这张图是否清晰。
 7. **仍然不行**：改用 [Android APK](#android-接收器apk)。
